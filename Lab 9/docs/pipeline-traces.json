@@ -1,0 +1,1862 @@
+{
+ "recordedAt": "2026-11-29T10:57:03.768Z",
+ "pipeline": [
+  {
+   "order": 1,
+   "kind": "middleware",
+   "name": "RequestIdMiddleware",
+   "scope": "global",
+   "file": "pipeline/middleware/request-id.middleware.ts",
+   "does": "Gives the request an id (X-Request-Id) and opens the trace."
+  },
+  {
+   "order": 2,
+   "kind": "middleware",
+   "name": "LoggerMiddleware",
+   "scope": "global",
+   "file": "pipeline/middleware/logger.middleware.ts",
+   "does": "Logs method, path, status, time and request id when the response is sent."
+  },
+  {
+   "order": 3,
+   "kind": "middleware",
+   "name": "JsonBodyMiddleware",
+   "scope": "route: POST/PUT/PATCH /api/*",
+   "file": "pipeline/middleware/json-body.middleware.ts",
+   "does": "Reads JSON bodies (Nest body parser is off); 415 if not JSON, 400 if broken JSON."
+  },
+  {
+   "order": 4,
+   "kind": "guard",
+   "name": "AuthGuard",
+   "scope": "global (APP_GUARD)",
+   "file": "auth/auth.guard.ts",
+   "does": "Reads the Bearer token and attaches the user; 401 when a login is needed."
+  },
+  {
+   "order": 5,
+   "kind": "guard",
+   "name": "RolesGuard",
+   "scope": "global (APP_GUARD)",
+   "file": "auth/roles.guard.ts",
+   "does": "403 when a route needs the admin and the user is not."
+  },
+  {
+   "order": 6,
+   "kind": "guard",
+   "name": "RateLimitGuard",
+   "scope": "method: login, signup",
+   "file": "pipeline/guards/rate-limit.guard.ts",
+   "does": "429 after too many attempts (password guessing)."
+  },
+  {
+   "order": 7,
+   "kind": "interceptor",
+   "name": "ResponseMetaInterceptor",
+   "scope": "global (APP_INTERCEPTOR)",
+   "file": "pipeline/interceptors/response-meta.interceptor.ts",
+   "does": "Adds meta { requestId, durationMs } to every answer; writes X-Pipeline-Trace."
+  },
+  {
+   "order": 8,
+   "kind": "interceptor",
+   "name": "TimingInterceptor",
+   "scope": "global (APP_INTERCEPTOR)",
+   "file": "pipeline/interceptors/timing.interceptor.ts",
+   "does": "X-Response-Time header; warns about slow requests."
+  },
+  {
+   "order": 9,
+   "kind": "interceptor",
+   "name": "TimeoutInterceptor",
+   "scope": "global (APP_INTERCEPTOR)",
+   "file": "pipeline/interceptors/timeout.interceptor.ts",
+   "does": "408 if the handler takes longer than 8 s."
+  },
+  {
+   "order": 10,
+   "kind": "interceptor",
+   "name": "ResponseCacheInterceptor",
+   "scope": "method: catalogue GET routes",
+   "file": "pipeline/interceptors/response-cache.interceptor.ts",
+   "does": "Answers repeated GETs from memory (X-Cache: HIT) without running the handler."
+  },
+  {
+   "order": 11,
+   "kind": "pipe",
+   "name": "ValidationPipe",
+   "scope": "global (useGlobalPipes)",
+   "file": "common/validation.ts",
+   "does": "Checks bodies and query strings against their DTO classes; 422 with details."
+  },
+  {
+   "order": 12,
+   "kind": "pipe",
+   "name": "ParseProductIdPipe / ParseCartIdPipe / ParseIntPipe / DefaultValuePipe",
+   "scope": "parameter",
+   "file": "pipeline/pipes/param.pipes.ts",
+   "does": "Check and convert single route and query parameters; 400 when malformed."
+  },
+  {
+   "order": 13,
+   "kind": "handler",
+   "name": "Controller method",
+   "scope": "route",
+   "file": "catalog/, carts/, orders/, ...",
+   "does": "Takes the clean, checked input and calls a service."
+  },
+  {
+   "order": 14,
+   "kind": "service",
+   "name": "Services + DatabaseService",
+   "scope": "-",
+   "file": "catalog/products.service.ts, ...",
+   "does": "Business rules (stock, coupons, totals) and saving to data/db.json."
+  },
+  {
+   "order": 15,
+   "kind": "interceptor",
+   "name": "Interceptors again, inside out",
+   "scope": "-",
+   "file": "-",
+   "does": "Cache stores the answer, timing stops the clock, meta is added."
+  },
+  {
+   "order": 16,
+   "kind": "filter",
+   "name": "OutOfStockFilter",
+   "scope": "controller: carts, orders",
+   "file": "pipeline/filters/out-of-stock.filter.ts",
+   "does": "Only OutOfStockException: adds code OUT_OF_STOCK and a hint."
+  },
+  {
+   "order": 17,
+   "kind": "filter",
+   "name": "HttpExceptionFilter",
+   "scope": "global (useGlobalFilters)",
+   "file": "pipeline/filters/http-exception.filter.ts",
+   "does": "Every HttpException becomes { statusCode, error, details?, requestId }."
+  },
+  {
+   "order": 18,
+   "kind": "filter",
+   "name": "AllExceptionsFilter",
+   "scope": "global (useGlobalFilters)",
+   "file": "pipeline/filters/all-exceptions.filter.ts",
+   "does": "Anything else (a bug): logged with its stack, client gets a plain 500."
+  }
+ ],
+ "scenarios": [
+  {
+   "id": "browse",
+   "title": "Browse the catalogue",
+   "story": "A shopper opens the Lamps category. Every piece of the pipeline runs: the cache has nothing yet (MISS), so the ValidationPipe checks the query, the controller calls the service, and the answer is stored on the way out.",
+   "request": {
+    "method": "GET",
+    "path": "/api/products?category=lamps&sort=price-asc",
+    "headers": {
+     "X-Debug-Pipeline": "1"
+    },
+    "body": null
+   },
+   "status": 200,
+   "headers": {
+    "x-request-id": "9d198d6a-e2e2-4f55-931f-4132cb9bb07f",
+    "x-response-time": "3.04ms",
+    "x-cache": "MISS",
+    "x-pipeline-trace": "mw:RequestId(id 9d198d6a) > mw:Logger > guard:Auth(public route) > guard:Roles(no role needed) > int:ResponseMeta(before) > int:Timing(before: timer started) > int:Timeout(before: limit 8000 ms) > int:ResponseCache(MISS: calling handler) > pipe:Validation(query ProductQueryDto valid) > handler:ProductsController.list > svc:ProductsService.list > int:ResponseCache(after: stored for 30 s) > int:Timeout(after: in time) > int:Timing(after: 3.04 ms) > int:ResponseMeta(after: meta added)"
+   },
+   "body": {
+    "count": 2,
+    "total": 12,
+    "data": [
+     {
+      "id": "p10",
+      "name": "Kashi Table Lamp",
+      "category": "lamps",
+      "price": 5600,
+      "stock": 8,
+      "art": "a-lamp",
+      "bg": "#f3ece0",
+      "description": "A glazed kashi base with a cream linen shade. Height 48 cm, E27 fit…",
+      "oldPrice": null,
+      "created": "2026-11-29T10:57:01.407Z",
+      "updated": "2026-11-29T10:57:01.407Z",
+      "rating": {
+       "avg": 4.6,
+       "count": 38
+      }
+     },
+     {
+      "id": "p9",
+      "name": "Camel-skin Naqashi Lamp",
+      "category": "lamps",
+      "price": 8900,
+      "oldPrice": 9800,
+      "stock": 6,
+      "art": "a-camel",
+      "bg": "#f6e7d6",
+      "description": "Traditional Multani lamp made from stretched camel skin and painted…",
+      "created": "2026-11-29T10:57:01.407Z",
+      "updated": "2026-11-29T10:57:01.407Z",
+      "rating": {
+       "avg": 4.8,
+       "count": 64
+      }
+     }
+    ],
+    "meta": {
+     "requestId": "9d198d6a-e2e2-4f55-931f-4132cb9bb07f",
+     "durationMs": 4.11,
+     "cache": "MISS"
+    }
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id 9d198d6a",
+     "at": 0.06
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.13
+    },
+    {
+     "step": 3,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "public route",
+     "at": 0.49
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "no role needed",
+     "at": 0.5
+    },
+    {
+     "step": 5,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "before",
+     "at": 0.86
+    },
+    {
+     "step": 6,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "before: timer started",
+     "at": 0.93
+    },
+    {
+     "step": 7,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "before: limit 8000 ms",
+     "at": 1.06
+    },
+    {
+     "step": 8,
+     "kind": "interceptor",
+     "name": "ResponseCacheInterceptor",
+     "note": "MISS: calling handler",
+     "at": 1.62
+    },
+    {
+     "step": 9,
+     "kind": "pipe",
+     "name": "ValidationPipe",
+     "note": "query ProductQueryDto valid",
+     "at": 3.03
+    },
+    {
+     "step": 10,
+     "kind": "handler",
+     "name": "ProductsController.list",
+     "at": 3.05
+    },
+    {
+     "step": 11,
+     "kind": "service",
+     "name": "ProductsService.list",
+     "at": 3.34
+    },
+    {
+     "step": 12,
+     "kind": "interceptor",
+     "name": "ResponseCacheInterceptor",
+     "note": "after: stored for 30 s",
+     "at": 3.9
+    },
+    {
+     "step": 13,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "after: in time",
+     "at": 3.97
+    },
+    {
+     "step": 14,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "after: 3.04 ms",
+     "at": 4.02
+    },
+    {
+     "step": 15,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "after: meta added",
+     "at": 4.02
+    }
+   ]
+  },
+  {
+   "id": "cache-hit",
+   "title": "The same page again (cache HIT)",
+   "story": "The same URL a moment later. ResponseCacheInterceptor answers from memory: the pipes, the controller and the service are skipped, and the response is much faster.",
+   "request": {
+    "method": "GET",
+    "path": "/api/products?category=lamps&sort=price-asc",
+    "headers": {
+     "X-Debug-Pipeline": "1"
+    },
+    "body": null
+   },
+   "status": 200,
+   "headers": {
+    "x-request-id": "3af0eb43-6e7e-444b-96ab-014c4afb2337",
+    "x-response-time": "0.64ms",
+    "x-cache": "HIT",
+    "x-pipeline-trace": "mw:RequestId(id 3af0eb43) > mw:Logger > guard:Auth(public route) > guard:Roles(no role needed) > int:ResponseMeta(before) > int:Timing(before: timer started) > int:Timeout(before: limit 8000 ms) > int:ResponseCache(HIT: handler skipped) > int:Timeout(after: in time) > int:Timing(after: 0.64 ms) > int:ResponseMeta(after: meta added)"
+   },
+   "body": {
+    "count": 2,
+    "total": 12,
+    "data": [
+     {
+      "id": "p10",
+      "name": "Kashi Table Lamp",
+      "category": "lamps",
+      "price": 5600,
+      "stock": 8,
+      "art": "a-lamp",
+      "bg": "#f3ece0",
+      "description": "A glazed kashi base with a cream linen shade. Height 48 cm, E27 fit…",
+      "oldPrice": null,
+      "created": "2026-11-29T10:57:01.407Z",
+      "updated": "2026-11-29T10:57:01.407Z",
+      "rating": {
+       "avg": 4.6,
+       "count": 38
+      }
+     },
+     {
+      "id": "p9",
+      "name": "Camel-skin Naqashi Lamp",
+      "category": "lamps",
+      "price": 8900,
+      "oldPrice": 9800,
+      "stock": 6,
+      "art": "a-camel",
+      "bg": "#f6e7d6",
+      "description": "Traditional Multani lamp made from stretched camel skin and painted…",
+      "created": "2026-11-29T10:57:01.407Z",
+      "updated": "2026-11-29T10:57:01.407Z",
+      "rating": {
+       "avg": 4.8,
+       "count": 64
+      }
+     }
+    ],
+    "meta": {
+     "requestId": "3af0eb43-6e7e-444b-96ab-014c4afb2337",
+     "durationMs": 1.53,
+     "cache": "HIT"
+    }
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id 3af0eb43",
+     "at": 0.05
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.09
+    },
+    {
+     "step": 3,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "public route",
+     "at": 0.24
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "no role needed",
+     "at": 0.26
+    },
+    {
+     "step": 5,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "before",
+     "at": 0.73
+    },
+    {
+     "step": 6,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "before: timer started",
+     "at": 0.8
+    },
+    {
+     "step": 7,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "before: limit 8000 ms",
+     "at": 0.87
+    },
+    {
+     "step": 8,
+     "kind": "interceptor",
+     "name": "ResponseCacheInterceptor",
+     "note": "HIT: handler skipped",
+     "at": 0.96
+    },
+    {
+     "step": 9,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "after: in time",
+     "at": 1.44
+    },
+    {
+     "step": 10,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "after: 0.64 ms",
+     "at": 1.46
+    },
+    {
+     "step": 11,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "after: meta added",
+     "at": 1.47
+    }
+   ]
+  },
+  {
+   "id": "login",
+   "title": "Log in",
+   "story": "POST with a JSON body: JsonBodyMiddleware parses it, the method-scoped RateLimitGuard counts the attempt, the ValidationPipe checks the LoginDto, and AuthService checks the password hash.",
+   "request": {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "headers": {
+     "X-Debug-Pipeline": "1",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "email": "demo@kashighar.pk",
+     "password": "demo1234"
+    }
+   },
+   "status": 200,
+   "headers": {
+    "x-request-id": "30527d01-5618-4585-91a9-d72b41954f58",
+    "x-response-time": "102.26ms",
+    "x-ratelimit-remaining": "8",
+    "x-pipeline-trace": "mw:RequestId(id 30527d01) > mw:Logger > mw:JsonBody(JSON parsed) > guard:Auth(public route) > guard:Roles(no role needed) > guard:RateLimit(attempt 2/10) > int:ResponseMeta(before) > int:Timing(before: timer started) > int:Timeout(before: limit 8000 ms) > pipe:Validation(body LoginDto valid) > handler:AuthController.login > svc:AuthService.login > svc:DatabaseService.save > int:Timeout(after: in time) > int:Timing(after: 102.26 ms) > int:ResponseMeta(after: meta added)"
+   },
+   "body": {
+    "message": "Logged in.",
+    "data": {
+     "token": "780ad24c…",
+     "expires": "2026-11-30T10:57:02.100Z",
+     "user": {
+      "id": "u1",
+      "name": "Demo Customer",
+      "email": "demo@kashighar.pk",
+      "phone": "03001234567",
+      "city": "Multan",
+      "role": "customer",
+      "created": "2026-09-01"
+     }
+    },
+    "meta": {
+     "requestId": "30527d01-5618-4585-91a9-d72b41954f58",
+     "durationMs": 103.72
+    }
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id 30527d01",
+     "at": 0.05
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.1
+    },
+    {
+     "step": 3,
+     "kind": "middleware",
+     "name": "JsonBodyMiddleware",
+     "note": "JSON parsed",
+     "at": 0.76
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "public route",
+     "at": 0.91
+    },
+    {
+     "step": 5,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "no role needed",
+     "at": 0.92
+    },
+    {
+     "step": 6,
+     "kind": "guard",
+     "name": "RateLimitGuard",
+     "note": "attempt 2/10",
+     "at": 1
+    },
+    {
+     "step": 7,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "before",
+     "at": 1.18
+    },
+    {
+     "step": 8,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "before: timer started",
+     "at": 1.23
+    },
+    {
+     "step": 9,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "before: limit 8000 ms",
+     "at": 1.29
+    },
+    {
+     "step": 10,
+     "kind": "pipe",
+     "name": "ValidationPipe",
+     "note": "body LoginDto valid",
+     "at": 2.16
+    },
+    {
+     "step": 11,
+     "kind": "handler",
+     "name": "AuthController.login",
+     "at": 2.18
+    },
+    {
+     "step": 12,
+     "kind": "service",
+     "name": "AuthService.login",
+     "at": 2.19
+    },
+    {
+     "step": 13,
+     "kind": "service",
+     "name": "DatabaseService.save",
+     "note": "Temp/kashi-traces-21176.json written (version 5)",
+     "at": 103.25
+    },
+    {
+     "step": 14,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "after: in time",
+     "at": 103.48
+    },
+    {
+     "step": 15,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "after: 102.26 ms",
+     "at": 103.56
+    },
+    {
+     "step": 16,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "after: meta added",
+     "at": 103.58
+    }
+   ]
+  },
+  {
+   "id": "add-to-cart",
+   "title": "Add to cart",
+   "story": "Two parameter sources: ParseCartIdPipe checks the :id in the URL is a UUID, then the ValidationPipe checks the body (AddItemDto). The service caps the quantity at the stock and saves.",
+   "request": {
+    "method": "POST",
+    "path": "/api/carts/72790cc0-7651-412f-b100-df17a613b504/items",
+    "headers": {
+     "X-Debug-Pipeline": "1",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "productId": "p9",
+     "qty": 1
+    }
+   },
+   "status": 200,
+   "headers": {
+    "x-request-id": "4789178f-8bd8-4b4b-bb9c-739c592cbf8a",
+    "x-response-time": "4.92ms",
+    "x-pipeline-trace": "mw:RequestId(id 4789178f) > mw:Logger > mw:JsonBody(JSON parsed) > guard:Auth(public route) > guard:Roles(no role needed) > int:ResponseMeta(before) > int:Timing(before: timer started) > int:Timeout(before: limit 8000 ms) > pipe:ParseCartId(param \"id\" is a UUID) > pipe:Validation(body AddItemDto valid) > handler:CartsController.add > svc:CartsService.find > svc:ProductsService.find > svc:DatabaseService.save > svc:ProductsService.find > int:Timeout(after: in time) > int:Timing(after: 4.92 ms) > int:ResponseMeta(after: meta added)"
+   },
+   "body": {
+    "message": "Camel-skin Naqashi Lamp × 1 added.",
+    "added": 1,
+    "capped": false,
+    "data": {
+     "id": "72790cc0-7651-412f-b100-df17a613b504",
+     "lines": [
+      {
+       "id": "p9",
+       "qty": 1,
+       "product": {
+        "id": "p9",
+        "name": "Camel-skin Naqashi Lamp",
+        "category": "lamps",
+        "price": 8900,
+        "oldPrice": 9800,
+        "stock": 6,
+        "art": "a-camel",
+        "bg": "#f6e7d6",
+        "description": "Traditional Multani lamp made from stretched camel skin and painted…",
+        "created": "2026-11-29T10:57:01.407Z",
+        "updated": "2026-11-29T10:57:01.407Z",
+        "rating": {
+         "avg": 4.8,
+         "count": 64
+        }
+       },
+       "lineTotal": 8900
+      }
+     ],
+     "coupon": "",
+     "count": 1,
+     "totals": {
+      "standard": {
+       "method": "standard",
+       "subtotal": 8900,
+       "discount": 0,
+       "delivery": 0,
+       "total": 8900,
+       "count": 1,
+       "coupon": "",
+       "couponLabel": "",
+       "couponInactive": false,
+       "freeDeliveryGap": 0
+      },
+      "express": {
+       "method": "express",
+       "subtotal": 8900,
+       "discount": 0,
+       "delivery": 600,
+       "total": 9500,
+       "count": 1,
+       "coupon": "",
+       "couponLabel": "",
+       "couponInactive": false,
+       "freeDeliveryGap": 0
+      }
+     },
+     "updated": "2026-11-29T10:57:02.113Z"
+    },
+    "meta": {
+     "requestId": "4789178f-8bd8-4b4b-bb9c-739c592cbf8a",
+     "durationMs": 6.58
+    }
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id 4789178f",
+     "at": 0.05
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.11
+    },
+    {
+     "step": 3,
+     "kind": "middleware",
+     "name": "JsonBodyMiddleware",
+     "note": "JSON parsed",
+     "at": 0.81
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "public route",
+     "at": 1.28
+    },
+    {
+     "step": 5,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "no role needed",
+     "at": 1.29
+    },
+    {
+     "step": 6,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "before",
+     "at": 1.47
+    },
+    {
+     "step": 7,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "before: timer started",
+     "at": 1.52
+    },
+    {
+     "step": 8,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "before: limit 8000 ms",
+     "at": 1.58
+    },
+    {
+     "step": 9,
+     "kind": "pipe",
+     "name": "ParseCartIdPipe",
+     "note": "param \"id\" is a UUID",
+     "at": 3.1
+    },
+    {
+     "step": 10,
+     "kind": "pipe",
+     "name": "ValidationPipe",
+     "note": "body AddItemDto valid",
+     "at": 3.11
+    },
+    {
+     "step": 11,
+     "kind": "handler",
+     "name": "CartsController.add",
+     "at": 3.13
+    },
+    {
+     "step": 12,
+     "kind": "service",
+     "name": "CartsService.find",
+     "note": "found",
+     "at": 3.43
+    },
+    {
+     "step": 13,
+     "kind": "service",
+     "name": "ProductsService.find",
+     "note": "p9",
+     "at": 3.53
+    },
+    {
+     "step": 14,
+     "kind": "service",
+     "name": "DatabaseService.save",
+     "note": "Temp/kashi-traces-21176.json written (version 6)",
+     "at": 6
+    },
+    {
+     "step": 15,
+     "kind": "service",
+     "name": "ProductsService.find",
+     "note": "p9",
+     "at": 6.14
+    },
+    {
+     "step": 16,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "after: in time",
+     "at": 6.43
+    },
+    {
+     "step": 17,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "after: 4.92 ms",
+     "at": 6.49
+    },
+    {
+     "step": 18,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "after: meta added",
+     "at": 6.49
+    }
+   ]
+  },
+  {
+   "id": "checkout",
+   "title": "Checkout (place an order)",
+   "story": "A logged-in customer places an order. AuthGuard attaches the user, the nested CreateOrderDto is validated, and OrdersService takes the items out of stock.",
+   "request": {
+    "method": "POST",
+    "path": "/api/orders",
+    "headers": {
+     "X-Debug-Pipeline": "1",
+     "Content-Type": "application/json",
+     "Authorization": "Bearer 1d47dc8c…"
+    },
+    "body": {
+     "cartId": "72790cc0-7651-412f-b100-df17a613b504",
+     "deliveryMethod": "standard",
+     "contact": {
+      "name": "Abdul Raheem",
+      "email": "demo@kashighar.pk",
+      "phone": "03001234567"
+     },
+     "shipping": {
+      "address": "House 12, Street 4, Gulgasht",
+      "city": "Multan",
+      "postal": "60000"
+     },
+     "payment": {
+      "method": "cod"
+     }
+    }
+   },
+   "status": 201,
+   "headers": {
+    "x-request-id": "d4ba4130-2eb2-42b8-b969-3b963edd1763",
+    "x-response-time": "6.48ms",
+    "x-pipeline-trace": "mw:RequestId(id d4ba4130) > mw:Logger > mw:JsonBody(JSON parsed) > guard:Auth(customer u1) > guard:Roles(no role needed) > int:ResponseMeta(before) > int:Timing(before: timer started) > int:Timeout(before: limit 8000 ms) > pipe:Validation(body CreateOrderDto valid) > handler:OrdersController.place > svc:OrdersService.place > svc:CartsService.find > svc:ProductsService.find > svc:ProductsService.find > svc:ProductsService.find > svc:DatabaseService.save > int:Timeout(after: in time) > int:Timing(after: 6.48 ms) > int:ResponseMeta(after: meta added)"
+   },
+   "body": {
+    "message": "Order KG-2026-5675 placed.",
+    "data": {
+     "id": "KG-2026-5675",
+     "userId": "u1",
+     "email": "demo@kashighar.pk",
+     "created": 1795949822127,
+     "date": "2026-11-29",
+     "status": "Processing",
+     "items": [
+      {
+       "id": "p9",
+       "name": "Camel-skin Naqashi Lamp",
+       "price": 8900,
+       "qty": 1
+      }
+     ],
+     "subtotal": 8900,
+     "discount": 0,
+     "delivery": 0,
+     "total": 8900,
+     "coupon": "",
+     "deliveryMethod": "standard",
+     "eta": "3–5 working days",
+     "contact": {
+      "name": "Abdul Raheem",
+      "email": "demo@kashighar.pk",
+      "phone": "03001234567"
+     },
+     "shipping": {
+      "area": "",
+      "address": "House 12, Street 4, Gulgasht",
+      "city": "Multan",
+      "postal": "60000"
+     },
+     "payment": {
+      "method": "cod",
+      "label": "Cash on Delivery"
+     },
+     "notes": "",
+     "history": [
+      {
+       "status": "Processing",
+       "at": "2026-11-29T10:57:02.128Z"
+      }
+     ]
+    },
+    "meta": {
+     "requestId": "d4ba4130-2eb2-42b8-b969-3b963edd1763",
+     "durationMs": 8.7
+    }
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id d4ba4130",
+     "at": 0.04
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.08
+    },
+    {
+     "step": 3,
+     "kind": "middleware",
+     "name": "JsonBodyMiddleware",
+     "note": "JSON parsed",
+     "at": 0.81
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "customer u1",
+     "at": 1.67
+    },
+    {
+     "step": 5,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "no role needed",
+     "at": 1.7
+    },
+    {
+     "step": 6,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "before",
+     "at": 1.97
+    },
+    {
+     "step": 7,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "before: timer started",
+     "at": 2.06
+    },
+    {
+     "step": 8,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "before: limit 8000 ms",
+     "at": 2.12
+    },
+    {
+     "step": 9,
+     "kind": "pipe",
+     "name": "ValidationPipe",
+     "note": "body CreateOrderDto valid",
+     "at": 4.86
+    },
+    {
+     "step": 10,
+     "kind": "handler",
+     "name": "OrdersController.place",
+     "at": 4.88
+    },
+    {
+     "step": 11,
+     "kind": "service",
+     "name": "OrdersService.place",
+     "at": 5.34
+    },
+    {
+     "step": 12,
+     "kind": "service",
+     "name": "CartsService.find",
+     "note": "found",
+     "at": 5.38
+    },
+    {
+     "step": 13,
+     "kind": "service",
+     "name": "ProductsService.find",
+     "note": "p9",
+     "at": 5.57
+    },
+    {
+     "step": 14,
+     "kind": "service",
+     "name": "ProductsService.find",
+     "note": "p9",
+     "at": 5.61
+    },
+    {
+     "step": 15,
+     "kind": "service",
+     "name": "ProductsService.find",
+     "note": "p9",
+     "at": 5.99
+    },
+    {
+     "step": 16,
+     "kind": "service",
+     "name": "DatabaseService.save",
+     "note": "Temp/kashi-traces-21176.json written (version 7)",
+     "at": 8.36
+    },
+    {
+     "step": 17,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "after: in time",
+     "at": 8.54
+    },
+    {
+     "step": 18,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "after: 6.48 ms",
+     "at": 8.6
+    },
+    {
+     "step": 19,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "after: meta added",
+     "at": 8.61
+    }
+   ]
+  },
+  {
+   "id": "no-login",
+   "title": "Not logged in (401)",
+   "story": "My orders need a login. AuthGuard finds no token and stops the request at once: no interceptor, pipe or handler runs. HttpExceptionFilter writes the 401.",
+   "request": {
+    "method": "GET",
+    "path": "/api/orders",
+    "headers": {
+     "X-Debug-Pipeline": "1"
+    },
+    "body": null
+   },
+   "status": 401,
+   "headers": {
+    "x-request-id": "eec3948c-cdd2-4438-863e-77a934fe7791",
+    "x-pipeline-trace": "mw:RequestId(id eec3948c) > mw:Logger > guard:Auth(401 no token) > filter:HttpException(401 UNAUTHORIZED)"
+   },
+   "body": {
+    "statusCode": 401,
+    "error": "Please log in first.",
+    "requestId": "eec3948c-cdd2-4438-863e-77a934fe7791"
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id eec3948c",
+     "at": 0.04
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.09
+    },
+    {
+     "step": 3,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "401 no token",
+     "at": 0.5
+    },
+    {
+     "step": 4,
+     "kind": "filter",
+     "name": "HttpExceptionFilter",
+     "note": "401 UNAUTHORIZED",
+     "at": 2.17
+    }
+   ]
+  },
+  {
+   "id": "not-admin",
+   "title": "Customer tries an admin route (403)",
+   "story": "AuthGuard knows who it is (a customer), then RolesGuard refuses because adding products needs the admin.",
+   "request": {
+    "method": "POST",
+    "path": "/api/products",
+    "headers": {
+     "X-Debug-Pipeline": "1",
+     "Content-Type": "application/json",
+     "Authorization": "Bearer 1d47dc8c…"
+    },
+    "body": {
+     "name": "Kashi Pen Holder",
+     "category": "tableware",
+     "price": 900,
+     "stock": 15,
+     "description": "A small hand-painted pen holder."
+    }
+   },
+   "status": 403,
+   "headers": {
+    "x-request-id": "3afb13dc-3b59-4d86-b82e-fd9bbf555480",
+    "x-pipeline-trace": "mw:RequestId(id 3afb13dc) > mw:Logger > mw:JsonBody(JSON parsed) > guard:Auth(customer u1) > guard:Roles(403 not admin) > filter:HttpException(403 FORBIDDEN)"
+   },
+   "body": {
+    "statusCode": 403,
+    "error": "Only the store admin can do this.",
+    "requestId": "3afb13dc-3b59-4d86-b82e-fd9bbf555480"
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id 3afb13dc",
+     "at": 0.03
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.07
+    },
+    {
+     "step": 3,
+     "kind": "middleware",
+     "name": "JsonBodyMiddleware",
+     "note": "JSON parsed",
+     "at": 0.59
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "customer u1",
+     "at": 0.8
+    },
+    {
+     "step": 5,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "403 not admin",
+     "at": 0.81
+    },
+    {
+     "step": 6,
+     "kind": "filter",
+     "name": "HttpExceptionFilter",
+     "note": "403 FORBIDDEN",
+     "at": 1.18
+    }
+   ]
+  },
+  {
+   "id": "rate-limit",
+   "title": "Password guessing (429)",
+   "story": "The 11th login attempt for the same email within a minute. The method-scoped RateLimitGuard stops it with 429 and a Retry-After header; the password is never checked.",
+   "request": {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "headers": {
+     "X-Debug-Pipeline": "1",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "email": "guess@example.com",
+     "password": "guess-11"
+    }
+   },
+   "status": 429,
+   "headers": {
+    "x-request-id": "06789d04-cee1-48e6-82ae-a3291390cb88",
+    "x-ratelimit-remaining": "0",
+    "retry-after": "60",
+    "x-pipeline-trace": "mw:RequestId(id 06789d04) > mw:Logger > mw:JsonBody(JSON parsed) > guard:Auth(public route) > guard:Roles(no role needed) > guard:RateLimit(429 attempt 11/10) > filter:HttpException(429 TOO_MANY_REQUESTS)"
+   },
+   "body": {
+    "statusCode": 429,
+    "error": "Too many attempts. Please wait 60 seconds and try again.",
+    "retryAfter": 60,
+    "requestId": "06789d04-cee1-48e6-82ae-a3291390cb88"
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id 06789d04",
+     "at": 0.02
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.06
+    },
+    {
+     "step": 3,
+     "kind": "middleware",
+     "name": "JsonBodyMiddleware",
+     "note": "JSON parsed",
+     "at": 0.46
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "public route",
+     "at": 0.58
+    },
+    {
+     "step": 5,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "no role needed",
+     "at": 0.65
+    },
+    {
+     "step": 6,
+     "kind": "guard",
+     "name": "RateLimitGuard",
+     "note": "429 attempt 11/10",
+     "at": 0.71
+    },
+    {
+     "step": 7,
+     "kind": "filter",
+     "name": "HttpExceptionFilter",
+     "note": "429 TOO_MANY_REQUESTS",
+     "at": 1.16
+    }
+   ]
+  },
+  {
+   "id": "not-json",
+   "title": "Body is not JSON (415)",
+   "story": "A body sent as text/plain is refused by the route-scoped JsonBodyMiddleware before any guard runs.",
+   "request": {
+    "method": "POST",
+    "path": "/api/auth/login",
+    "headers": {
+     "X-Debug-Pipeline": "1",
+     "Content-Type": "text/plain"
+    },
+    "body": "email=demo@kashighar.pk&password=demo1234"
+   },
+   "status": 415,
+   "headers": {
+    "x-request-id": "d426d64c-84d8-4ff4-8384-8935bdc57e2a",
+    "x-pipeline-trace": "mw:RequestId(id d426d64c) > mw:Logger > mw:JsonBody(415 text/plain) > filter:HttpException(415 UNSUPPORTED_MEDIA_TYPE)"
+   },
+   "body": {
+    "statusCode": 415,
+    "error": "Send the request body as JSON, with the header Content-Type: application/json.",
+    "requestId": "d426d64c-84d8-4ff4-8384-8935bdc57e2a"
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id d426d64c",
+     "at": 0.02
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.06
+    },
+    {
+     "step": 3,
+     "kind": "middleware",
+     "name": "JsonBodyMiddleware",
+     "note": "415 text/plain",
+     "at": 0.12
+    },
+    {
+     "step": 4,
+     "kind": "filter",
+     "name": "HttpExceptionFilter",
+     "note": "415 UNSUPPORTED_MEDIA_TYPE",
+     "at": 0.91
+    }
+   ]
+  },
+  {
+   "id": "invalid",
+   "title": "Invalid signup form (422)",
+   "story": "The ValidationPipe checks the SignupDto and lists every problem in details, so the signup page can show each message next to its field.",
+   "request": {
+    "method": "POST",
+    "path": "/api/auth/signup",
+    "headers": {
+     "X-Debug-Pipeline": "1",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "name": "A",
+     "email": "not-an-email",
+     "phone": "123",
+     "city": "Paris",
+     "password": "short"
+    }
+   },
+   "status": 422,
+   "headers": {
+    "x-request-id": "eb35c5af-1c1f-4f1c-9a55-cad6a945e8f0",
+    "x-ratelimit-remaining": "9",
+    "x-pipeline-trace": "mw:RequestId(id eb35c5af) > mw:Logger > mw:JsonBody(JSON parsed) > guard:Auth(public route) > guard:Roles(no role needed) > guard:RateLimit(attempt 1/10) > int:ResponseMeta(before) > int:Timing(before: timer started) > int:Timeout(before: limit 8000 ms) > pipe:Validation(body SignupDto 422 invalid) > filter:HttpException(422 UNPROCESSABLE_ENTITY)"
+   },
+   "body": {
+    "statusCode": 422,
+    "error": "5 fields are invalid.",
+    "details": [
+     {
+      "field": "name",
+      "message": "Name must be 3 to 60 characters."
+     },
+     {
+      "field": "email",
+      "message": "Email must be a valid email address."
+     },
+     "… 3 more"
+    ],
+    "requestId": "eb35c5af-1c1f-4f1c-9a55-cad6a945e8f0"
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id eb35c5af",
+     "at": 0.02
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.06
+    },
+    {
+     "step": 3,
+     "kind": "middleware",
+     "name": "JsonBodyMiddleware",
+     "note": "JSON parsed",
+     "at": 0.44
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "public route",
+     "at": 0.61
+    },
+    {
+     "step": 5,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "no role needed",
+     "at": 0.62
+    },
+    {
+     "step": 6,
+     "kind": "guard",
+     "name": "RateLimitGuard",
+     "note": "attempt 1/10",
+     "at": 0.71
+    },
+    {
+     "step": 7,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "before",
+     "at": 0.88
+    },
+    {
+     "step": 8,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "before: timer started",
+     "at": 0.93
+    },
+    {
+     "step": 9,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "before: limit 8000 ms",
+     "at": 0.98
+    },
+    {
+     "step": 10,
+     "kind": "pipe",
+     "name": "ValidationPipe",
+     "note": "body SignupDto 422 invalid",
+     "at": 3.72
+    },
+    {
+     "step": 11,
+     "kind": "filter",
+     "name": "HttpExceptionFilter",
+     "note": "422 UNPROCESSABLE_ENTITY",
+     "at": 4.02
+    }
+   ]
+  },
+  {
+   "id": "bad-id",
+   "title": "Malformed product id (400)",
+   "story": "ParseProductIdPipe sees that \"abc\" cannot be a product id (they look like p12) and refuses it before the controller looks it up.",
+   "request": {
+    "method": "GET",
+    "path": "/api/products/abc",
+    "headers": {
+     "X-Debug-Pipeline": "1"
+    },
+    "body": null
+   },
+   "status": 400,
+   "headers": {
+    "x-request-id": "e1cfeaf7-fd77-40b5-ac97-3676f1cb4e86",
+    "x-cache": "MISS",
+    "x-pipeline-trace": "mw:RequestId(id e1cfeaf7) > mw:Logger > guard:Auth(public route) > guard:Roles(no role needed) > int:ResponseMeta(before) > int:Timing(before: timer started) > int:Timeout(before: limit 8000 ms) > int:ResponseCache(MISS: calling handler) > pipe:ParseProductId(param \"id\" 400) > filter:HttpException(400 BAD_REQUEST)"
+   },
+   "body": {
+    "statusCode": 400,
+    "error": "\"abc\" is not a product id. Product ids look like p12.",
+    "details": [
+     {
+      "field": "id",
+      "message": "Must be p followed by a number."
+     }
+    ],
+    "requestId": "e1cfeaf7-fd77-40b5-ac97-3676f1cb4e86"
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id e1cfeaf7",
+     "at": 0.02
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.06
+    },
+    {
+     "step": 3,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "public route",
+     "at": 0.2
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "no role needed",
+     "at": 0.21
+    },
+    {
+     "step": 5,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "before",
+     "at": 0.48
+    },
+    {
+     "step": 6,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "before: timer started",
+     "at": 0.55
+    },
+    {
+     "step": 7,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "before: limit 8000 ms",
+     "at": 0.61
+    },
+    {
+     "step": 8,
+     "kind": "interceptor",
+     "name": "ResponseCacheInterceptor",
+     "note": "MISS: calling handler",
+     "at": 0.68
+    },
+    {
+     "step": 9,
+     "kind": "pipe",
+     "name": "ParseProductIdPipe",
+     "note": "param \"id\" 400",
+     "at": 1.18
+    },
+    {
+     "step": 10,
+     "kind": "filter",
+     "name": "HttpExceptionFilter",
+     "note": "400 BAD_REQUEST",
+     "at": 1.72
+    }
+   ]
+  },
+  {
+   "id": "stock",
+   "title": "More than the stock (409)",
+   "story": "The cart already holds all 4 tile panels. CartsService throws OutOfStockException, and the controller-scoped OutOfStockFilter (not the global one) adds a code and a hint.",
+   "request": {
+    "method": "POST",
+    "path": "/api/carts/fc18e98d-d410-4701-930d-ac7106ab2483/items",
+    "headers": {
+     "X-Debug-Pipeline": "1",
+     "Content-Type": "application/json"
+    },
+    "body": {
+     "productId": "p7"
+    }
+   },
+   "status": 409,
+   "headers": {
+    "x-request-id": "423afa9b-f2b7-41d0-9dbc-1b9a9fed3ca0",
+    "x-pipeline-trace": "mw:RequestId(id 423afa9b) > mw:Logger > mw:JsonBody(JSON parsed) > guard:Auth(public route) > guard:Roles(no role needed) > int:ResponseMeta(before) > int:Timing(before: timer started) > int:Timeout(before: limit 8000 ms) > pipe:ParseCartId(param \"id\" is a UUID) > pipe:Validation(body AddItemDto valid) > handler:CartsController.add > svc:CartsService.find > svc:ProductsService.find > filter:OutOfStock(409 CONFLICT)"
+   },
+   "body": {
+    "statusCode": 409,
+    "error": "You already have all 4 available in your cart.",
+    "details": [
+     {
+      "productId": "p7",
+      "name": "Multani Tile Panel · 6 pcs",
+      "requested": 5,
+      "available": 4
+     }
+    ],
+    "code": "OUT_OF_STOCK",
+    "hint": "Lower the quantity or remove the item. The stock shown on the product page is always current.",
+    "requestId": "423afa9b-f2b7-41d0-9dbc-1b9a9fed3ca0"
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id 423afa9b",
+     "at": 0.02
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.05
+    },
+    {
+     "step": 3,
+     "kind": "middleware",
+     "name": "JsonBodyMiddleware",
+     "note": "JSON parsed",
+     "at": 0.43
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "public route",
+     "at": 0.59
+    },
+    {
+     "step": 5,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "no role needed",
+     "at": 0.6
+    },
+    {
+     "step": 6,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "before",
+     "at": 0.81
+    },
+    {
+     "step": 7,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "before: timer started",
+     "at": 0.88
+    },
+    {
+     "step": 8,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "before: limit 8000 ms",
+     "at": 0.94
+    },
+    {
+     "step": 9,
+     "kind": "pipe",
+     "name": "ParseCartIdPipe",
+     "note": "param \"id\" is a UUID",
+     "at": 1.44
+    },
+    {
+     "step": 10,
+     "kind": "pipe",
+     "name": "ValidationPipe",
+     "note": "body AddItemDto valid",
+     "at": 1.46
+    },
+    {
+     "step": 11,
+     "kind": "handler",
+     "name": "CartsController.add",
+     "at": 1.47
+    },
+    {
+     "step": 12,
+     "kind": "service",
+     "name": "CartsService.find",
+     "note": "found",
+     "at": 1.48
+    },
+    {
+     "step": 13,
+     "kind": "service",
+     "name": "ProductsService.find",
+     "note": "p7",
+     "at": 1.49
+    },
+    {
+     "step": 14,
+     "kind": "filter",
+     "name": "OutOfStockFilter",
+     "note": "409 CONFLICT",
+     "at": 2.16
+    }
+   ]
+  },
+  {
+   "id": "timeout",
+   "title": "Too slow (408)",
+   "story": "An admin demo route that waits 2.5 s, with @RequestTimeout(1500). TimeoutInterceptor stops waiting after 1.5 s and answers 408.",
+   "request": {
+    "method": "GET",
+    "path": "/api/pipeline/demo/slow?ms=2500",
+    "headers": {
+     "X-Debug-Pipeline": "1",
+     "Authorization": "Bearer 38984e26…"
+    },
+    "body": null
+   },
+   "status": 408,
+   "headers": {
+    "x-request-id": "3e8560f1-a130-454b-a315-c698e8686ff8",
+    "x-pipeline-trace": "mw:RequestId(id 3e8560f1) > mw:Logger > guard:Auth(admin u2) > guard:Roles(admin ok) > int:ResponseMeta(before) > int:Timing(before: timer started) > int:Timeout(before: limit 1500 ms) > pipe:DefaultValue(query \"ms\" = \"2500\") > pipe:ParseInt(query \"ms\" = 2500) > handler:PipelineController.slow > int:Timeout(408 after 1500 ms) > filter:HttpException(408 REQUEST_TIMEOUT)"
+   },
+   "body": {
+    "statusCode": 408,
+    "error": "The server took longer than 1.5 s to answer, so the request was stopped.",
+    "requestId": "3e8560f1-a130-454b-a315-c698e8686ff8"
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id 3e8560f1",
+     "at": 0.02
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.05
+    },
+    {
+     "step": 3,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "admin u2",
+     "at": 0.2
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "admin ok",
+     "at": 0.22
+    },
+    {
+     "step": 5,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "before",
+     "at": 0.4
+    },
+    {
+     "step": 6,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "before: timer started",
+     "at": 0.45
+    },
+    {
+     "step": 7,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "before: limit 1500 ms",
+     "at": 0.55
+    },
+    {
+     "step": 8,
+     "kind": "pipe",
+     "name": "DefaultValuePipe",
+     "note": "query \"ms\" = \"2500\"",
+     "at": 1.01
+    },
+    {
+     "step": 9,
+     "kind": "pipe",
+     "name": "ParseIntPipe",
+     "note": "query \"ms\" = 2500",
+     "at": 1.22
+    },
+    {
+     "step": 10,
+     "kind": "handler",
+     "name": "PipelineController.slow",
+     "at": 1.23
+    },
+    {
+     "step": 11,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "408 after 1500 ms",
+     "at": 1510.88
+    },
+    {
+     "step": 12,
+     "kind": "filter",
+     "name": "HttpExceptionFilter",
+     "note": "408 REQUEST_TIMEOUT",
+     "at": 1511.3
+    }
+   ]
+  },
+  {
+   "id": "crash",
+   "title": "A bug in a handler (500)",
+   "story": "An admin demo route that reads a property of undefined. The TypeError is not an HttpException, so the catch-all AllExceptionsFilter logs the stack on the server and sends a plain 500.",
+   "request": {
+    "method": "GET",
+    "path": "/api/pipeline/demo/crash",
+    "headers": {
+     "X-Debug-Pipeline": "1",
+     "Authorization": "Bearer 38984e26…"
+    },
+    "body": null
+   },
+   "status": 500,
+   "headers": {
+    "x-request-id": "ba53ef1a-9485-47e1-9b3c-95bead738f8b",
+    "x-pipeline-trace": "mw:RequestId(id ba53ef1a) > mw:Logger > guard:Auth(admin u2) > guard:Roles(admin ok) > int:ResponseMeta(before) > int:Timing(before: timer started) > int:Timeout(before: limit 8000 ms) > handler:PipelineController.crash > filter:AllExceptions(500 INTERNAL_SERVER_ERROR)"
+   },
+   "body": {
+    "statusCode": 500,
+    "error": "Something went wrong on the server. Please try again.",
+    "requestId": "ba53ef1a-9485-47e1-9b3c-95bead738f8b"
+   },
+   "stages": [
+    {
+     "step": 1,
+     "kind": "middleware",
+     "name": "RequestIdMiddleware",
+     "note": "id ba53ef1a",
+     "at": 0.01
+    },
+    {
+     "step": 2,
+     "kind": "middleware",
+     "name": "LoggerMiddleware",
+     "at": 0.03
+    },
+    {
+     "step": 3,
+     "kind": "guard",
+     "name": "AuthGuard",
+     "note": "admin u2",
+     "at": 0.12
+    },
+    {
+     "step": 4,
+     "kind": "guard",
+     "name": "RolesGuard",
+     "note": "admin ok",
+     "at": 0.13
+    },
+    {
+     "step": 5,
+     "kind": "interceptor",
+     "name": "ResponseMetaInterceptor",
+     "note": "before",
+     "at": 0.24
+    },
+    {
+     "step": 6,
+     "kind": "interceptor",
+     "name": "TimingInterceptor",
+     "note": "before: timer started",
+     "at": 0.27
+    },
+    {
+     "step": 7,
+     "kind": "interceptor",
+     "name": "TimeoutInterceptor",
+     "note": "before: limit 8000 ms",
+     "at": 0.29
+    },
+    {
+     "step": 8,
+     "kind": "handler",
+     "name": "PipelineController.crash",
+     "at": 0.34
+    },
+    {
+     "step": 9,
+     "kind": "filter",
+     "name": "AllExceptionsFilter",
+     "note": "500 INTERNAL_SERVER_ERROR",
+     "at": 1.04
+    }
+   ]
+  }
+ ]
+}
