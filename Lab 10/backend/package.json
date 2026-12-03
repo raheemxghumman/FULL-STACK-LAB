@@ -1,0 +1,36 @@
+{
+  "name": "lab-9-kashi-ghar-nestjs-pipeline",
+  "version": "1.1.0",
+  "description": "Lab 9 - the Lab 8 NestJS backend of the Kashi Ghar e-commerce store with the complete NestJS request pipeline: middleware, guards, interceptors, pipes and exception filters",
+  "private": true,
+  "author": "Abdul Raheem",
+  "license": "UNLICENSED",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "start": "npm run build && node dist/main.js",
+    "start:prod": "node dist/main.js",
+    "openapi": "npm run build && node dist/openapi.js",
+    "traces": "npm run build && node scripts/capture-traces.js",
+    "test": "npm run build && node --test test/",
+    "start:trace": "npm run build && node dist/main.js --trace"
+  },
+  "dependencies": {
+    "@nestjs/common": "^12.5.0",
+    "@nestjs/core": "^12.5.0",
+    "@nestjs/platform-express": "^12.5.0",
+    "@nestjs/swagger": "^12.1.2",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.15.1",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/express": "^5.0.6",
+    "@types/node": "^26.6.6",
+    "typescript": "^6.0.3"
+  },
+  "type": "module"
+}
