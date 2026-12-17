@@ -1,0 +1,13 @@
+{
+  "name": "fixflow",
+  "version": "1.0.0",
+  "private": true,
+  "description": "FixFlow: React frontend + NestJS/SQLite backend. Assignment 4, Full Stack Web Development (CS-301), Abdul Raheem 241854",
+  "scripts": {
+    "setup": "npm install --prefix backend && npm install --prefix frontend && npm run setup --prefix backend",
+    "dev": "node scripts/dev.js",
+    "start": "npm run build --prefix frontend && npm start --prefix backend",
+    "seed": "npm run seed --prefix backend",
+    "test": "npm test --prefix backend && npm test --prefix frontend"
+  }
+}
