@@ -17,5 +17,7 @@
 
 | [Assignment 3](Assignment%203/fixflow-api/) | **FixFlow with a database**: the Assignment 2 API on SQLite through TypeORM, with migrations, foreign keys and constraints, transactions, optimistic locking and SQL filtering. 84 tests and a Postman collection with 218 assertions |
 | [Assignment 4](Assignment%204/) | **The complete FixFlow application**: a React frontend (Redux Toolkit, React Router, role-protected pages) connected to the NestJS + SQLite backend. Requesters report faults, dispatchers assign technicians, and technicians record the repair |
+| [Lab 12](Lab%2012/) | **Frontend and backend connected with axios**: the Kashi Ghar store and its NestJS backend run as two programs, joined by one axios client with interceptors, error handling, retries and cancelled searches. 28 tests. [Demo page](https://raheemxghumman.github.io/FULL-STACK-LAB/Lab%2012/) · [Store demo](https://raheemxghumman.github.io/FULL-STACK-LAB/Lab%2012/frontend/) |
+| [Lab 13](Lab%2013/) | **Docker and CI/CD**: the store deployed as two Docker images, and a GitHub Actions pipeline that tests, builds, scans, publishes, deploys and checks them before each release. [Demo page with live pipeline runs](https://raheemxghumman.github.io/FULL-STACK-LAB/Lab%2013/) · [Pipeline](https://github.com/raheemxghumman/FULL-STACK-LAB/actions/workflows/lab-13-ci-cd.yml) |
 Each lab folder has its own README with task descriptions, screenshots and live preview links
 (served through GitHub Pages from this repository).
