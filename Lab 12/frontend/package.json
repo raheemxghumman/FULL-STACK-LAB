@@ -8,7 +8,7 @@
   "scripts": {
     "start": "http-server . -p 5173 -c-1",
     "vendor": "node -e \"require('node:fs').copyFileSync('node_modules/axios/dist/esm/axios.min.js','js/vendor/axios.min.js')\"",
-    "test": "npm run build --prefix ../backend && node --test test/"
+    "test": "npm run build --prefix ../backend && node --test"
   },
   "dependencies": {
     "axios": "^1.22.0"

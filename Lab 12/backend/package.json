@@ -13,7 +13,7 @@
     "start": "npm run build && node dist/main.js",
     "start:prod": "node dist/main.js",
     "openapi": "npm run build && node dist/openapi.js",
-    "test": "npm run build && node --test test/",
+    "test": "npm run build && node --test",
     "start:trace": "npm run build && node dist/main.js --trace"
   },
   "dependencies": {
