@@ -1,0 +1,12 @@
+{
+  "name": "lab-12-kashi-ghar-axios",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lab 12 - Kashi Ghar store: frontend and NestJS backend connected with axios",
+  "author": "Abdul Raheem",
+  "scripts": {
+    "setup": "npm install --prefix backend && npm install --prefix frontend",
+    "start": "node scripts/start.js",
+    "test": "npm test --prefix backend && npm test --prefix frontend"
+  }
+}
