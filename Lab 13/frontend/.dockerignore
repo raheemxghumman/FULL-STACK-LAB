@@ -1,0 +1,7 @@
+# only the pages go into the image
+node_modules
+test
+demo-api
+Dockerfile
+.dockerignore
+.gitignore

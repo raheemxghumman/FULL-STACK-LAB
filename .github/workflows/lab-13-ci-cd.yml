@@ -1,0 +1,176 @@
+# CI/CD pipeline of the Kashi Ghar store (Lab 13)
+# Abdul Raheem · 241854 · BSCS-V-A
+#
+#   test, lint  ->  build, scan, publish  ->  deploy to staging, check  ->  release
+#
+# GitHub only runs workflows from this folder, so the file is here and not inside "Lab 13".
+# Actions are pinned to a commit, so a changed tag cannot bring in different code.
+name: Lab 13 CI/CD
+
+on:
+  push:
+    branches: [main]
+    paths: ["Lab 13/backend/**", "Lab 13/frontend/**", "Lab 13/scripts/**", "Lab 13/compose.yml", ".github/workflows/lab-13-ci-cd.yml"]
+  pull_request:
+    paths: ["Lab 13/**", ".github/workflows/lab-13-ci-cd.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lab-13-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    working-directory: Lab 13
+
+env:
+  IMAGE: ghcr.io/raheemxghumman/kashi-ghar
+  IMAGE_TAG: ${{ github.sha }}
+
+jobs:
+  # ---------------------------------------------------------------- CI
+  test:
+    name: Test ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      matrix:
+        part: [backend, frontend]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: "Lab 13/*/package-lock.json"
+      - name: Install
+        run: npm ci --prefix backend && npm ci --prefix frontend
+      - name: Run the tests
+        run: npm test --prefix ${{ matrix.part }}
+      - name: Check the packages for known security problems
+        run: npm audit --prefix ${{ matrix.part }} --omit=dev --audit-level=high
+
+  lint:
+    name: Check Docker files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: compose.yml
+        run: docker compose config --quiet
+      - name: Dockerfiles
+        run: |
+          for part in backend frontend; do
+            docker run --rm -i hadolint/hadolint:v2.14.0-alpine hadolint - < $part/Dockerfile
+          done
+
+  # ---------------------------------------------------------------- images
+  build:
+    name: Build ${{ matrix.part }} image
+    needs: [test, lint]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      matrix:
+        part: [backend, frontend]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: Lab 13/${{ matrix.part }}
+          load: true
+          provenance: false
+          tags: ${{ env.IMAGE }}-${{ matrix.part }}:${{ github.sha }}
+          build-args: APP_VERSION=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.description=Kashi Ghar store, ${{ matrix.part }} (Lab 13)
+          cache-from: type=gha,scope=${{ matrix.part }}
+          cache-to: type=gha,scope=${{ matrix.part }},mode=max
+      - name: Scan the image, stop on critical problems that have a fix
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ${{ env.IMAGE }}-${{ matrix.part }}:${{ github.sha }}
+          severity-cutoff: critical
+          only-fixed: true
+          output-format: table
+      - name: Log in to the GitHub container registry
+        if: github.ref == 'refs/heads/main'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish the scanned image
+        if: github.ref == 'refs/heads/main'
+        run: docker push "$IMAGE-${{ matrix.part }}:$IMAGE_TAG"
+
+  # ---------------------------------------------------------------- CD
+  deploy:
+    name: Deploy to staging
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: staging
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Start the published images
+        run: docker compose up -d --pull always --no-build --wait --wait-timeout 90
+      - name: Use the store like a customer
+        run: node scripts/smoke.mjs http://localhost:8085 --version "$IMAGE_TAG"
+      - name: Replace the containers and check that the orders are still there
+        run: |
+          docker compose up -d --no-build --force-recreate --wait --wait-timeout 90
+          node scripts/smoke.mjs http://localhost:8085 --version "$IMAGE_TAG" --orders 1
+      - name: Show the logs if something failed
+        if: failure()
+        run: docker compose ps -a && docker compose logs --tail 100
+      - name: Stop staging
+        if: always()
+        run: docker compose down -v
+
+  release:
+    name: Release as latest
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Give the tested images the tags "latest" and "1.${{ github.run_number }}"
+        working-directory: .
+        run: |
+          for part in backend frontend; do
+            docker buildx imagetools create -t "$IMAGE-$part:latest" -t "$IMAGE-$part:1.${{ github.run_number }}" "$IMAGE-$part:$IMAGE_TAG"
+          done
+          {
+            echo "### Released 1.${{ github.run_number }}"
+            echo "Deploy it on any computer with Docker, from the Lab 13 folder:"
+            echo '```'
+            echo "docker compose up -d --pull always --no-build --wait"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"

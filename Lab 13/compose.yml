@@ -1,0 +1,37 @@
+# The Kashi Ghar store as two containers.
+#   docker compose up -d --build --wait     build the images here and start them
+#   docker compose up -d --pull always --no-build --wait     use the images published by the CI/CD pipeline
+# The store opens on http://localhost:8085. STORE_PORT changes the port, IMAGE_TAG picks a version.
+name: kashi-ghar
+
+services:
+  backend:
+    image: ghcr.io/raheemxghumman/kashi-ghar-backend:${IMAGE_TAG:-latest}
+    build: ./backend
+    environment:
+      TRUST_PROXY: 1            # nginx is in front, so take the visitor's address from it
+    volumes:
+      - store-data:/app/data    # accounts, carts and orders stay when the container is replaced
+    init: true
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    # no "ports": the API can only be reached through the frontend container
+
+  frontend:
+    image: ghcr.io/raheemxghumman/kashi-ghar-frontend:${IMAGE_TAG:-latest}
+    build: ./frontend
+    ports:
+      - "${STORE_PORT:-8085}:8080"
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+
+volumes:
+  store-data:

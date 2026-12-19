@@ -1,0 +1,17 @@
+{
+  "name": "lab-13-kashi-ghar-docker",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Lab 13 - Kashi Ghar store deployed with Docker images and a CI/CD pipeline",
+  "author": "Abdul Raheem",
+  "scripts": {
+    "start": "docker compose up -d --build --wait",
+    "deploy": "docker compose up -d --pull always --no-build --wait",
+    "smoke": "node scripts/smoke.mjs",
+    "logs": "docker compose logs -f",
+    "stop": "docker compose down",
+    "setup": "npm install --prefix backend && npm install --prefix frontend",
+    "dev": "node scripts/start.js",
+    "test": "npm test --prefix backend && npm test --prefix frontend"
+  }
+}
