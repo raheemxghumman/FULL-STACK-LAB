@@ -10,7 +10,9 @@ COPY src ./src
 RUN npm run build && npm prune --omit=dev
 
 # --- 2. the image that runs
-FROM node:24-alpine
+FROM node:24-alpine AS runtime
+# install the security updates that are newer than the base image
+RUN apk upgrade --no-cache
 WORKDIR /app
 ENV NODE_ENV=production DB_FILE=/app/data/db.json
 COPY --from=build /app/package.json ./

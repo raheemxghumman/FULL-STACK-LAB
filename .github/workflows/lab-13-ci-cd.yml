@@ -96,6 +96,7 @@ jobs:
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.description=Kashi Ghar store, ${{ matrix.part }} (Lab 13)
+          no-cache-filters: runtime     # always fetch the newest security updates
           cache-from: type=gha,scope=${{ matrix.part }}
           cache-to: type=gha,scope=${{ matrix.part }},mode=max
       - name: Scan the image, stop on critical problems that have a fix

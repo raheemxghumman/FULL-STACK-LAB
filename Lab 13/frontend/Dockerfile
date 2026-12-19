@@ -7,7 +7,9 @@ COPY package.json package-lock.json ./
 RUN npm ci --omit=dev
 
 # --- 2. the image that runs
-FROM nginx:stable-alpine
+FROM nginx:stable-alpine AS runtime
+# install the security updates that are newer than the base image
+RUN apk upgrade --no-cache
 COPY nginx.conf /etc/nginx/nginx.conf
 COPY . /usr/share/nginx/html
 COPY --from=packages /app/node_modules/axios/dist/esm/axios.min.js /usr/share/nginx/html/js/vendor/axios.min.js
