@@ -21,7 +21,8 @@
       <h1>The Kashi Ghar store, shipped in Docker images</h1>
       <p class="lead">Each change is tested, built into two images, scanned, deployed and checked by GitHub. Only images that pass every step become the latest release.</p>
       <nav aria-label="Lab 13 links">
-        <a class="btn main" href="frontend/">Open the store demo</a>
+        <a class="btn main" href="https://kashi-ghar-store-app.alternatefutures.ai">Open the live store</a>
+        <a class="btn" href="frontend/">Store demo</a>
         <a class="btn" href="https://github.com/raheemxghumman/FULL-STACK-LAB/actions/workflows/lab-13-ci-cd.yml">Pipeline on GitHub</a>
         <a class="btn" href="docs/">API docs</a>
         <a class="btn" href="https://github.com/raheemxghumman/FULL-STACK-LAB/tree/main/Lab%2013">Code on GitHub</a>
@@ -57,7 +58,7 @@
 node scripts/smoke.mjs                  # check it the way the pipeline does
 docker compose down                     # stop it; the orders are kept</pre>
       <p>Then open <code>http://localhost:8085</code> and log in with <code>demo@kashighar.pk</code> and <code>demo1234</code>.</p>
-      <p class="note"><b>About the online store demo.</b> GitHub Pages cannot run containers, so the store demo on this site uses a stand-in API in the browser. The pipeline above is the real one.</p>
+      <p class="note"><b>About the online store demo.</b> GitHub Pages cannot run containers, so the store demo on this site uses a stand-in API in the browser. The real store, deployed by the pipeline, is live on Alternate Clouds: <a href="https://kashi-ghar-store-app.alternatefutures.ai">kashi-ghar-store-app.alternatefutures.ai</a>.</p>
     </section>
   </main>
 

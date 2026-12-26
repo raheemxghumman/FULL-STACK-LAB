@@ -27,7 +27,7 @@ pre { margin: 0 0 1rem; padding: 1rem; background: var(--ink); color: #eef1f8; b
 .note { border-left: 4px solid var(--turq); padding-left: 1rem; }
 
 /* the stages stand side by side; an arrow points from each one to the next */
-.pipeline { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 2.2rem; align-items: start; margin-top: 1.2rem; }
+.pipeline { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 2rem; align-items: start; margin-top: 1.2rem; }
 .stage { position: relative; display: grid; gap: .5rem; min-width: 0; }
 .stage h3 { margin: 0 0 .1rem; }
 .stage:not(:last-child)::after { content: "→"; position: absolute; right: -1.75rem; top: 2.7rem; font-size: 1.4rem; line-height: 1; color: var(--cobalt); }

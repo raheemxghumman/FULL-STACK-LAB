@@ -1,7 +1,7 @@
 # CI/CD pipeline of the Kashi Ghar store (Lab 13)
 # Abdul Raheem · 241854 · BSCS-V-A
 #
-#   test, lint  ->  build, scan, publish  ->  deploy to staging, check  ->  release
+#   test, lint  ->  build, scan, publish  ->  deploy to staging, check  ->  release  ->  deploy to production
 #
 # GitHub only runs workflows from this folder, so the file is here and not inside "Lab 13".
 # Actions are pinned to a commit, so a changed tag cannot bring in different code.
@@ -177,3 +177,49 @@ jobs:
             echo "docker compose up -d --pull always --no-build --wait"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+  production:
+    name: Deploy to production (Alternate Clouds)
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ vars.STORE_URL }}
+    permissions:
+      contents: read
+    env:
+      AF_TOKEN: ${{ secrets.AF_TOKEN }}           # personal access token of Alternate Clouds
+      AF_PROJECT_ID: ${{ vars.AF_PROJECT_ID }}
+      ACC: npx --yes @alternatefutures/acc@1.10.0
+      # spend control for every deployment: at most 1 USD, and it stops by itself after 7 days
+      LIMITS: --spend budget --budget-total 1 --stop-days 7 -y
+    steps:
+      - name: Check that the cloud login is set up
+        id: login
+        run: |
+          if [ -z "$AF_TOKEN" ]; then
+            echo "::notice::AF_TOKEN is not set, so nothing was deployed to Alternate Clouds."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.login.outputs.ready == 'true'
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.login.outputs.ready == 'true'
+        with:
+          node-version: 24
+      - name: Deploy the backend image of this commit
+        if: steps.login.outputs.ready == 'true'
+        run: $ACC services deploy "${{ vars.AF_BACKEND_SERVICE }}" --image "$IMAGE-backend:$IMAGE_TAG" $LIMITS
+      - name: Deploy the frontend image of this commit
+        if: steps.login.outputs.ready == 'true'
+        run: $ACC services deploy "${{ vars.AF_FRONTEND_SERVICE }}" --image "$IMAGE-frontend:$IMAGE_TAG" $LIMITS
+      - name: Use the live store like a customer
+        if: steps.login.outputs.ready == 'true'
+        run: |
+          # the new containers may need a moment before the public address answers
+          for i in $(seq 30); do curl -fs "${{ vars.STORE_URL }}/health" | grep -q "$IMAGE_TAG" && break; sleep 10; done
+          node scripts/smoke.mjs "${{ vars.STORE_URL }}" --version "$IMAGE_TAG"
+          echo "### Live at ${{ vars.STORE_URL }}" >> "$GITHUB_STEP_SUMMARY"

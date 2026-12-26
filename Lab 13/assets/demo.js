@@ -9,8 +9,9 @@ const github = axios.create({
 const STAGES = [
   ['Test', /^(Test|Check)/],
   ['Build and scan', /^Build/],
-  ['Deploy and check', /^Deploy/],
-  ['Release', /^Release/]
+  ['Deploy and check', /^Deploy to staging/],
+  ['Release', /^Release/],
+  ['Production', /^Deploy to production/]
 ];
 const MARKS = { success: '✓', failure: '✕', skipped: '–', cancelled: '–' };
 

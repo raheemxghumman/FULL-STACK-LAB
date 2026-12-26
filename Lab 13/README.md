@@ -6,10 +6,10 @@
 
 [![Lab 13 CI/CD](https://github.com/raheemxghumman/FULL-STACK-LAB/actions/workflows/lab-13-ci-cd.yml/badge.svg?branch=main)](https://github.com/raheemxghumman/FULL-STACK-LAB/actions/workflows/lab-13-ci-cd.yml)
 
-| [**Demo page**](https://raheemxghumman.github.io/FULL-STACK-LAB/Lab%2013/) | [**Pipeline runs**](https://github.com/raheemxghumman/FULL-STACK-LAB/actions/workflows/lab-13-ci-cd.yml) | [Store demo](https://raheemxghumman.github.io/FULL-STACK-LAB/Lab%2013/frontend/) | [Docker images](https://github.com/raheemxghumman?tab=packages&repo_name=FULL-STACK-LAB) |
-|---|---|---|---|
+| [**Live store (Alternate Clouds)**](https://kashi-ghar-store-app.alternatefutures.ai) | [**Demo page**](https://raheemxghumman.github.io/FULL-STACK-LAB/Lab%2013/) | [**Pipeline runs**](https://github.com/raheemxghumman/FULL-STACK-LAB/actions/workflows/lab-13-ci-cd.yml) | [Store demo](https://raheemxghumman.github.io/FULL-STACK-LAB/Lab%2013/frontend/) | [Docker images](https://github.com/raheemxghumman?tab=packages&repo_name=FULL-STACK-LAB) |
+|---|---|---|---|---|
 
-The *Kashi Ghar* store from [Lab 12](../Lab%2012/) now runs in two Docker containers. A GitHub Actions pipeline tests every change, builds and scans the images, publishes them, deploys them, checks the running store, and then releases them.
+The *Kashi Ghar* store from [Lab 12](../Lab%2012/) now runs in two Docker containers. A GitHub Actions pipeline tests every change, builds and scans the images, publishes them, deploys them to a staging machine, checks the running store, releases them, and then deploys the release to **Alternate Clouds**, where the store is live.
 
 ![The demo page, showing a real run of the pipeline](screenshots/pipeline.png)
 
@@ -66,8 +66,8 @@ The workflow is in [`.github/workflows/lab-13-ci-cd.yml`](../.github/workflows/l
 ```
  push ──► Test backend ──┐
           Test frontend ─┼─► Build backend image ──┐
-          Check Docker ──┘   Build frontend image ─┴─► Deploy to staging ──► Release
-          files              scan, publish              check like a customer   tag "latest"
+          Check Docker ──┘   Build frontend image ─┴─► Deploy to staging ──► Release ──► Deploy to production
+          files              scan, publish              check like a customer   tag "latest"   Alternate Clouds, checked again
 ```
 
 | Stage | What happens | It stops the release when |
@@ -77,6 +77,7 @@ The workflow is in [`.github/workflows/lab-13-ci-cd.yml`](../.github/workflows/l
 | **Build and scan** | Builds both images, scans them with Grype, and publishes them to the GitHub Container Registry under the commit's id | an image has a critical vulnerability that already has a fix |
 | **Deploy to staging** | Starts the published images on a fresh machine with `compose.yml`. [`smoke.mjs`](scripts/smoke.mjs) opens the store, logs in, and places and cancels an order. Then the containers are replaced, and it checks that the order is still saved | any check fails |
 | **Release** | Gives the same tested images the tags `latest` and `1.<run number>` | – |
+| **Deploy to production** | Deploys the images of this commit to the two services on Alternate Clouds, then runs [`smoke.mjs`](scripts/smoke.mjs) against the live store and checks its version | the deploy or any check fails |
 
 - **Build once:** the image that was scanned and tested is the one that is released. It is never built again.
 - **Version check:** `/health` returns the commit the image was built from, and the smoke test compares it.
@@ -92,7 +93,24 @@ The first runs failed, and both problems were real:
 
 ### Where it is deployed
 
-The pipeline's staging server is a temporary machine from GitHub, which is removed after the checks. The released images can then be deployed on any computer with Docker, using the command above. GitHub Pages cannot run containers, so the online store demo uses a stand-in API in the browser, as in Lab 12.
+**Production: Alternate Clouds.** The store is live at **https://kashi-ghar-store-app.alternatefutures.ai**.
+
+| Service on Alternate Clouds | Image | Address |
+|---|---|---|
+| `kashi-ghar-store` | the frontend image (nginx) | https://kashi-ghar-store-app.alternatefutures.ai |
+| `store-backend` | the backend image (NestJS) | https://store-backend-app.alternatefutures.ai |
+
+On a cloud the two containers do not share a Docker network, so the frontend gets the backend's address as `BACKEND_URL` and nginx passes `/api` to it ([`start-nginx.sh`](frontend/start-nginx.sh)). Without `BACKEND_URL` it uses `backend:3000`, as in `compose.yml`. Each deployment has a spending limit of 1 USD and stops by itself after 7 days.
+
+The pipeline logs in with the secret `AF_TOKEN` (a personal access token) and finds the services through the repository variables `AF_PROJECT_ID`, `AF_BACKEND_SERVICE`, `AF_FRONTEND_SERVICE` and `STORE_URL`. The same deploy by hand:
+
+```bash
+npx @alternatefutures/acc services deploy <service id> --image ghcr.io/raheemxghumman/kashi-ghar-frontend:<commit>
+```
+
+**Staging** is a temporary machine from GitHub, which is removed after the checks. The released images also run on any computer with Docker, using the command at the top. The store demo on GitHub Pages uses a stand-in API in the browser, as in Lab 12.
+
+![The store running on Alternate Clouds](screenshots/store-cloud.png)
 
 ## Structure
 
